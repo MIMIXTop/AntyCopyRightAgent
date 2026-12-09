@@ -55,7 +55,6 @@ class ToolContext:
     user_id: int
     call_id: str
     attachments: list[TelegramAttachment] = field(default_factory=list)
-    role: str = "teacher"
     delivery: DeliveryContext | None = None
     # True when the attachments come from an earlier message (remembered for a
     # confirmation turn) instead of the message that triggered this run.

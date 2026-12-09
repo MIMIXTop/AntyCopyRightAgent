@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import Awaitable, Callable, Hashable
+from collections.abc import Hashable
 
 from app.agent.attachment_memory import AttachmentMemory
 from app.agent.conversation import conversation_key
@@ -39,7 +39,6 @@ class AgentService:
         history: HistoryStore,
         tools: ToolRegistry,
         max_iterations: int = 10,
-        role_resolver: Callable[[int], Awaitable[str]] | None = None,
         group_safe_mode: bool = True,
         attachment_ttl_seconds: float = 1800,
     ):
@@ -47,7 +46,6 @@ class AgentService:
         self._history = history
         self._tools = tools
         self._max_iterations = max_iterations
-        self._role_resolver = role_resolver
         self._group_safe_mode = group_safe_mode
         self._attachments = AttachmentMemory(ttl_seconds=attachment_ttl_seconds)
         # Agent runs for the same conversation must never interleave: the
@@ -125,7 +123,6 @@ class AgentService:
             bool(reply_context),
         )
         async with self._lock_for(conversation_id):
-            role = await self._resolve_role(user_id)
             # A text-only message starts a new intent, so attachments from the
             # previous one must not leak into it. A media message replaces the
             # remembered set.
@@ -148,7 +145,6 @@ class AgentService:
                 chat_id,
                 user_id,
                 attachments or [],
-                role,
                 delivery,
             )
 
@@ -163,7 +159,6 @@ class AgentService:
         delivery = delivery or DeliveryContext(chat_id=chat_id, user_id=user_id)
         conversation_id = conversation_key(delivery.chat_type, chat_id, user_id)
         async with self._lock_for(conversation_id):
-            role = await self._resolve_role(user_id)
             # Button presses carry no media: reuse the files from the user's
             # latest media message so a confirmed announcement/assignment keeps
             # the picture the teacher attached a minute ago.
@@ -186,7 +181,6 @@ class AgentService:
                 chat_id,
                 user_id,
                 attachments,
-                role,
                 delivery,
                 attachments_reused=bool(attachments),
             )
@@ -200,23 +194,12 @@ class AgentService:
         """Drop the conversation context of one participant (``/reset``)."""
         await self._history.clear(conversation_key(chat_type, chat_id, user_id))
 
-    async def _resolve_role(self, user_id: int) -> str:
-        if self._role_resolver is None:
-            return "teacher"
-        try:
-            role = (await self._role_resolver(user_id)).lower()
-        except Exception:
-            logger.exception("Unable to resolve user role: user_id=%s", user_id)
-            return "teacher"
-        return role if role in {"teacher", "admin"} else "teacher"
-
     async def _run_loop(
         self,
         conversation_id: Hashable,
         chat_id: int,
         user_id: int,
         attachments: list[TelegramAttachment],
-        role: str,
         delivery: DeliveryContext,
         attachments_reused: bool = False,
     ) -> str:
@@ -243,12 +226,12 @@ class AgentService:
             )
         for iteration in range(self._max_iterations):
             logger.info("Agent iteration started: chat_id=%s iteration=%s", chat_id, iteration + 1)
-            role_message = Message(
-                "system",
-                self._role_prompt(role, delivery),
-            )
+            messages = await self._history.get(conversation_id)
+            group_prompt = self._group_prompt(delivery)
+            if group_prompt:
+                messages = [Message("system", group_prompt), *messages]
             response = await self._llm.complete(
-                messages=[role_message, *(await self._history.get(conversation_id))],
+                messages=messages,
                 tools=self._tools.schemas(allowed=allowed_tools),
             )
 
@@ -332,7 +315,6 @@ class AgentService:
                             user_id,
                             call.id,
                             attachments or [],
-                            role,
                             delivery,
                             attachments_reused=attachments_reused,
                         ),
@@ -457,30 +439,18 @@ class AgentService:
         raise AgentIterationLimitError(self._max_iterations)
 
     @staticmethod
-    def _role_prompt(role: str, delivery: DeliveryContext | None = None) -> str:
-        if role == "teacher":
-            prompt = (
-                "Текущий пользователь имеет роль TEACHER. Он может работать со своими "
-                "курсами, заданиями, объявлениями и студентами, но не имеет доступа к "
-                "административному dashboard."
-            )
-        else:
-            prompt = (
-                "Текущий пользователь имеет роль ADMIN. Разрешены административные операции "
-                "и dashboard, но Google Classroom действия всё равно выполняй только по "
-                "явному запросу и с точными идентификаторами."
-            )
-        if delivery is not None and delivery.is_group:
-            speaker = delivery.author_name or "участник группы"
-            prompt += (
-                f"\n\nТы работаешь в групповом чате Telegram. Сейчас к тебе обращается "
-                f"{speaker}. Отвечай именно ему и не выполняй действия от имени других "
-                "участников. Не раскрывай данные других людей. Твои ответы в группе могут "
-                "быть видны только автору запроса — не проси переслать их остальным."
-                "\n\nВ группе тебе доступны только общение, вопросы, поиск информации и "
-                "ссылок, картинки и голос. Инструменты курсов, Google Drive, Sheets, Forms "
-                "и просмотра документов здесь недоступны. Если просят такое действие, "
-                "коротко скажи, что его нужно выполнить в личном чате с ботом. Никогда не "
-                "утверждай, что действие с курсом, таблицей или формой выполнено."
-            )
-        return prompt
+    def _group_prompt(delivery: DeliveryContext | None = None) -> str | None:
+        if delivery is None or not delivery.is_group:
+            return None
+        speaker = delivery.author_name or "участник группы"
+        return (
+            f"Ты работаешь в групповом чате Telegram. Сейчас к тебе обращается "
+            f"{speaker}. Отвечай именно ему и не выполняй действия от имени других "
+            "участников. Не раскрывай данные других людей. Твои ответы в группе могут "
+            "быть видны только автору запроса — не проси переслать их остальным."
+            "\n\nВ группе тебе доступны только общение, вопросы, поиск информации и "
+            "ссылок, картинки и голос. Инструменты курсов, Google Drive, Sheets, Forms "
+            "и просмотра документов здесь недоступны. Если просят такое действие, "
+            "коротко скажи, что его нужно выполнить в личном чате с ботом. Никогда не "
+            "утверждай, что действие с курсом, таблицей или формой выполнено."
+        )

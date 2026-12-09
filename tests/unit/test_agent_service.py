@@ -37,9 +37,7 @@ async def test_agent_returns_text_and_preserves_history():
     history = await service._history.get(1)
     assert [message.role for message in history] == ["user", "assistant"]
     messages = llm.calls[0][0]
-    # The runtime role prompt is intentionally prepended to every request.
-    assert messages[0].role == "system"
-    assert messages[1].content == "hi"
+    assert messages[0].content == "hi"
 
 
 @pytest.mark.asyncio
@@ -413,4 +411,4 @@ async def test_forward_context_is_stored_without_touching_the_text():
     assert user.forwarded_from == "из канала «X» (@x)"
     assert user.reply_context == "Пользователь отвечает на пересланное сообщение."
     # The same metadata is what the LLM adapter receives.
-    assert llm.calls[0][0][1].forwarded_from == "из канала «X» (@x)"
+    assert llm.calls[0][0][0].forwarded_from == "из канала «X» (@x)"
