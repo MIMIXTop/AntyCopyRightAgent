@@ -53,13 +53,6 @@ class Settings(BaseSettings):
     # How long Telegram attachments stay available for confirmation turns
     # (buttons arrive without media, so the files must be remembered).
     ATTACHMENT_MEMORY_TTL_SECONDS: int = 1800
-    # Live logs. The agent has no web panel: formatted records are pushed to
-    # the server dashboard (`/dashboard`), which already streams logs over
-    # WebSocket. The token must match AGENT_LOG_TOKEN on the server.
-    REMOTE_LOG_ENABLED: bool = True
-    LOG_REMOTE_URL: str = ""  # empty -> CPP_SERVER_URL + /dashboard/api/logs/ingest
-    LOG_REMOTE_TOKEN: str = ""
-    LOG_REMOTE_SERVICE: str = "telegram-agent"
     # Rotating file log, so ``tail -f`` keeps working when the bot runs
     # directly on the host (no ``docker logs``). Set LOG_FILE_ENABLED=false
     # to keep stdout only.

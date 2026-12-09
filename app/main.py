@@ -19,8 +19,7 @@ async def main() -> None:
     application = await build_application(settings)
 
     try:
-        # 3. Запускаем бота. Панель логов живёт на сервере: агент только
-        # отправляет туда записи через RemoteLogHandler.
+        # 3. Запускаем бота.
         await application.dispatcher.start_polling(application.bot)
     finally:
         logger.info("Application shutting down")

@@ -345,15 +345,11 @@ python -m compileall app
 
 ## 📊 Логи и мониторинг
 
-У агента нет собственной веб-панели: он пишет в stdout и в файл, а записи отправляет на сервер.
+У агента нет собственной веб-панели, и он не отправляет логи на сервер: записи идут в stdout и в файл.
 
-- **Панель:** `http://<сервер>:8080/dashboard` — выберите источник `telegram-agent`. Логи стримятся по WebSocket, с историей последних 2000 строк.
 - **Файл:** `telegram_agent/logs/kira.log` (ротация 10 МБ × 5). Смотреть: `tail -f logs/kira.log`.
 - **Настройки агента** (`.env`):
-  - `LOG_REMOTE_TOKEN` — должен совпадать с `AGENT_LOG_TOKEN` сервера; пусто = не отправлять.
-  - `LOG_REMOTE_URL` — необязательно; по умолчанию `CPP_SERVER_URL + /dashboard/api/logs/ingest`.
   - `LOG_FILE_ENABLED=true`, `LOG_FILE_PATH=logs/kira.log`, `LOG_FILE_MAX_BYTES`, `LOG_FILE_BACKUPS`.
-- **Настройки сервера:** `AGENT_LOG_TOKEN` — общий секрет приёма логов; пусто = приём отключён.
 
 ## 🗺 План дальнейшего развития (Roadmap)
 
